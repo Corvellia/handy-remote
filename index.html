@@ -47,9 +47,17 @@
       <section class="card" id="connCard">
         <label for="key">Handy connection key</label>
         <div class="row">
-          <input id="key" type="text" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="e.g. vUeRWzcy" maxlength="64">
+          <input id="key" type="text" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="e.g. vTYZfyCn" maxlength="64">
           <button id="btnConnect" class="primary">Connect</button>
         </div>
+        <label for="appIdMain">Application ID</label>
+        <input id="appIdMain" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Paste Application ID (not a Channel API key)" maxlength="128">
+        <p class="muted small" id="appIdHint">From <b>user.handyfeeling.com</b> → API tokens → <i>Application ID</i>. A Channel API key, Application Key, or login access token will fail with “Unauthenticated”.</p>
+        <div class="row between sw tight">
+          <span>Low latency</span>
+          <input id="lowLatency" type="checkbox" checked>
+        </div>
+        <p class="muted small" id="latHint">Faster slider follow (prediction + quicker commands). Turn off if motion feels jumpy or you hit rate limits.</p>
         <div id="connMsg" class="muted small"></div>
       </section>
 
@@ -91,9 +99,12 @@
 <div class="overlay" id="settings" hidden>
   <div class="sheet">
     <div class="row between"><h2>Settings</h2><button id="btnCloseSettings" class="ghost">Done</button></div>
-    <label for="appId">Application ID <span class="muted small">(needed once – Handy 2 only works with API v3)</span></label>
+    <label for="appId">Application ID</label>
     <input id="appId" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Your Handy API Application ID">
-    <p class="muted small">Get one free at <b>user.handyfeeling.com</b> (invitation request) → issue an API token → <i>Application ID</i>. See README.</p>
+    <p class="muted small">Same field as on the main screen. Get it at <b>user.handyfeeling.com</b> (invitation) → issue API tokens → <i>Application ID</i> (not Channel API key, not Application Key, not the login access token).</p>
+    <div class="row between sw"><span>Low latency slider</span><input id="lowLatencySet" type="checkbox"></div>
+    <div class="row between sw"><span>Play loops on the device (no network lag)</span><input id="deviceLoops" type="checkbox"></div>
+    <p class="muted small">On-device loops use HSP: the pattern is uploaded once and played by the Handy itself. If that fails, the app falls back to live commands.</p>
 
     <label>Update rate <span id="rateTxt" class="muted small"></span></label>
     <input id="rate" type="range" min="3" max="15" step="1">

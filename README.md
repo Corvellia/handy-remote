@@ -4,6 +4,11 @@
 
 Open that link in Safari (iPad or phone), then Share → Add to Home Screen. Enter the connection key and Application ID in the app — they stay in that browser only and are not stored in this repo.
 
+### Which key to paste
+On [user.handyfeeling.com](https://user.handyfeeling.com), after you log in, open **API tokens** and copy the **Application ID**.
+Do **not** use a Channel API key, an Application Key, or the login access token — those make the API return `401 Unauthenticated`. The connection key (e.g. `vTYZfyCn`) goes in its own field.
+
+If the Home Screen app doesn’t pick up an update: delete it from the Home Screen, reopen the URL in Safari, and Add to Home Screen again. Or, in Safari, open the site, pull to refresh, then close and reopen the Home Screen app.
 
 Single-page PWA (plain HTML/CSS/JS, **no build step**). Open it in iPad Safari, *Share → Add to Home Screen*, and it runs full-screen like an app.
 
@@ -50,6 +55,12 @@ Then on the iPad: open URL in **Safari** → Share → **Add to Home Screen**. N
 * **Loops**: recorded as (time, position) points in *pad space*, simplified, then played back by sending one `xpt` per step; direction reversals are always sent as explicit targets so peaks aren't clipped. Loop timing is not tied to the wall clock, so slow API responses stretch time slightly rather than skipping moves. Changing stroke range or invert re-scales saved loops.
 * **Rate limit**: auto back-off on HTTP 429.
 * **Safety**: STOP = cancel loop + `xpt` to estimated current position with `stop_on_target:true` (retried). App hidden / screen locked / page closed → same. Touching the pad during a loop takes manual control.
+
+
+## Latency
+Live sliding always goes through Ohdoki’s cloud API in real time (HDSP). There is no public regional API host and no command websocket; iOS Safari also cannot use Web Bluetooth. The app reduces lag by pipelining commands, predicting finger motion, keeping the HTTPS connection warm, and never waiting for the device to finish a stroke (`immediate_rsp`).
+
+Saved loops are uploaded to the Handy (HSP) and play on the device itself, so loop playback is not limited by network lag. If HSP setup fails, the app falls back to live commands. Turn **Low latency** off if motion feels jumpy.
 
 ## Known unknowns (could not be tested on the box)
 * Real device + real Application ID were not available. The request shapes follow the OpenAPI spec and the official example client; endpoints/CORS/401 behaviour were verified against the live server, the rest against a mock server.
