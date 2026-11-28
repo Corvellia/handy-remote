@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Handy Remote</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Handy Remote">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0d12">
+<meta name="format-detection" content="telephone=no">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">Handy <span>Remote</span></div>
+    <div class="hdr-right">
+      <span id="latency" class="muted"></span>
+      <span id="status" class="pill off">Disconnected</span>
+      <button id="btnSettings" class="ghost" aria-label="Settings">Settings</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="padCol">
+      <div id="pad" aria-label="Slide to move the sleeve">
+        <div class="track">
+          <div class="ghost-line" id="ghost"></div>
+          <div class="handle" id="handle"></div>
+        </div>
+        <div class="lbl top">TOP</div>
+        <div class="lbl bottom">BOTTOM</div>
+        <div id="readout">–</div>
+        <div id="hint">Connect, then slide your finger up and down</div>
+        <div id="recBadge" hidden>● REC <span id="recTime">0:00</span></div>
+      </div>
+      <button id="stop">STOP</button>
+    </section>
+
+    <aside id="side">
+      <section class="card" id="connCard">
+        <label for="key">Handy connection key</label>
+        <div class="row">
+          <input id="key" type="text" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="e.g. vUeRWzcy" maxlength="64">
+          <button id="btnConnect" class="primary">Connect</button>
+        </div>
+        <div id="connMsg" class="muted small"></div>
+      </section>
+
+      <section class="card">
+        <div class="row between"><label>Stroke range</label><span id="rangeTxt" class="muted small">0% – 100%</span></div>
+        <div class="range2">
+          <span class="small muted">Low</span><input id="lo" type="range" min="0" max="100" step="1" value="0">
+          <span class="small muted">High</span><input id="hi" type="range" min="0" max="100" step="1" value="100">
+        </div>
+      </section>
+
+      <section class="card grow" id="loopCard">
+        <div class="row between">
+          <label>Loops</label>
+          <button id="btnRec" class="rec">● Record</button>
+        </div>
+        <div id="nowPlaying" class="np" hidden>
+          <div class="row between">
+            <strong id="npName"></strong>
+            <button id="btnLoopStop" class="danger-s">Stop loop</button>
+          </div>
+          <div class="row speedrow">
+            <button id="spdDown" class="sq">−</button>
+            <input id="speed" type="range" min="0.25" max="3" step="0.05" value="1">
+            <button id="spdUp" class="sq">+</button>
+            <button id="spdReset" class="sq wide"><span id="spdTxt">1.00×</span></button>
+          </div>
+        </div>
+        <ul id="loopList"></ul>
+        <div id="noLoops" class="muted small">No loops yet. Tap Record, touch the pad to start, slide a pattern, then tap Finish.</div>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<div id="toast" role="status"></div>
+
+<!-- Settings -->
+<div class="overlay" id="settings" hidden>
+  <div class="sheet">
+    <div class="row between"><h2>Settings</h2><button id="btnCloseSettings" class="ghost">Done</button></div>
+    <label for="appId">Application ID <span class="muted small">(needed once – Handy 2 only works with API v3)</span></label>
+    <input id="appId" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Your Handy API Application ID">
+    <p class="muted small">Get one free at <b>user.handyfeeling.com</b> (invitation request) → issue an API token → <i>Application ID</i>. See README.</p>
+
+    <label>Update rate <span id="rateTxt" class="muted small"></span></label>
+    <input id="rate" type="range" min="3" max="15" step="1">
+    <p class="muted small">Commands per second. Higher = tighter follow, but may hit the API rate limit (the app slows itself down automatically if that happens).</p>
+
+    <label>Max speed <span id="fullTxt" class="muted small"></span></label>
+    <input id="minFull" type="range" min="150" max="1500" step="10">
+    <p class="muted small">Fastest allowed full stroke (bottom→top). Larger = gentler. Applies to the slider and loops.</p>
+
+    <div class="row between sw"><span>Invert direction (slide up = sleeve down)</span><input id="invert" type="checkbox"></div>
+    <div class="row between sw"><span>Smooth loop seam (glide from loop end back to start)</span><input id="seam" type="checkbox"></div>
+    <div class="row between sw"><span>Keep screen awake while connected</span><input id="wake" type="checkbox"></div>
+
+    <label>Loops backup</label>
+    <div class="row">
+      <button id="btnExport">Export</button>
+      <button id="btnImport">Import</button>
+      <input id="importFile" type="file" accept="application/json,.json" hidden>
+    </div>
+
+    <details>
+      <summary>Advanced</summary>
+      <label for="baseUrl">API base URL</label>
+      <input id="baseUrl" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <label for="xpScale">Position scale sent to the API</label>
+      <select id="xpScale"><option value="1">0 – 1 (official example code)</option><option value="100">0 – 100 (OpenAPI file)</option></select>
+      <p class="muted small">Only change this if the sleeve barely moves or the log shows 400 errors on /hdsp/xpt.</p>
+      <div class="row between sw"><span>Show request log</span><input id="showLog" type="checkbox"></div>
+      <pre id="log" hidden></pre>
+      <p class="muted small">Tip: enter the key <b>demo</b> to try the app with no device (simulator).</p>
+    </details>
+  </div>
+</div>
+
+<!-- Save loop -->
+<div class="overlay" id="saveDlg" hidden>
+  <div class="dialog">
+    <h2>Save loop</h2>
+    <svg id="savePreview" viewBox="0 0 240 60" preserveAspectRatio="none"><path fill="none" stroke="#6ee7b7" stroke-width="2" /></svg>
+    <input id="loopName" type="text" maxlength="40" autocomplete="off" placeholder="Loop name">
+    <div class="row end">
+      <button id="saveDiscard" class="ghost">Discard</button>
+      <button id="saveOnly">Save</button>
+      <button id="savePlay" class="primary">Save &amp; play</button>
+    </div>
+  </div>
+</div>
+
+<!-- Confirm / rename -->
+<div class="overlay" id="askDlg" hidden>
+  <div class="dialog">
+    <h2 id="askTitle"></h2>
+    <input id="askInput" type="text" maxlength="40" autocomplete="off" hidden>
+    <p id="askText" class="muted"></p>
+    <div class="row end"><button id="askCancel" class="ghost">Cancel</button><button id="askOk" class="primary">OK</button></div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
