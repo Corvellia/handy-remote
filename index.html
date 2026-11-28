@@ -110,6 +110,14 @@
     <input id="rate" type="range" min="3" max="15" step="1">
     <p class="muted small">Commands per second. Higher = tighter follow, but may hit the API rate limit (the app slows itself down automatically if that happens).</p>
 
+    <label>Move buffer <span id="bufTxt" class="muted small"></span></label>
+    <input id="moveBuffer" type="range" min="2" max="12" step="1">
+    <p class="muted small">How many turning points (peaks/valleys) of your finger movement can wait to be played. Every point is played at the speed you drew it. Only if more than this are waiting, the oldest are sped up a little; if that is still not enough, the very oldest are dropped. Bigger = quick bursts survive intact (but more delay when you stop).</p>
+
+    <label>Max catch-up speed <span id="catchTxt" class="muted small"></span></label>
+    <input id="maxCatch" type="range" min="1" max="2" step="0.05">
+    <p class="muted small">Top speed-up for the oldest buffered moves while catching up (1.00× = never speed up, go straight to dropping). Always limited by Max speed below.</p>
+
     <label>Max speed <span id="fullTxt" class="muted small"></span></label>
     <input id="minFull" type="range" min="150" max="1500" step="10">
     <p class="muted small">Fastest allowed full stroke (bottom→top). Larger = gentler. Applies to the slider and loops.</p>

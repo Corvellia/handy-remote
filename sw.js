@@ -1,6 +1,6 @@
 // Minimal offline app-shell cache. API calls (cross-origin) are never cached.
-const CACHE = 'handy-remote-v2';
-const SHELL = ['./', 'index.html', 'style.css', 'config.js', 'manifest.webmanifest', 'js/app.js', 'js/api.js', 'js/loops.js',
+const CACHE = 'handy-remote-v3';
+const SHELL = ['./', 'index.html', 'style.css', 'config.js', 'manifest.webmanifest', 'js/app.js', 'js/api.js', 'js/loops.js', 'js/mover.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {

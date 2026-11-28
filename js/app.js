@@ -1,4 +1,5 @@
 import { HandyApi, DemoApi, DEFAULT_BASE, describeError } from './api.js';
+import { MoveBuffer } from './mover.js';
 import { loadLoops, saveLoops, simplify, buildCycle, posAt, nextCorner, svgPath, uid, valid } from './loops.js';
 
 const CFG = window.HANDY_CONFIG || {};
@@ -12,11 +13,13 @@ const LS = {
   get(k, d = '') { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
 };
-const DEFAULTS = { appId: '', baseUrl: '', rate: 8, minFull: 300, lo: 0, hi: 100, invert: false, seam: true, wake: true, speed: 1, showLog: false, xpScale: 1, lowLatency: true, deviceLoops: true };
+const DEFAULTS = { appId: '', baseUrl: '', rate: 8, minFull: 300, lo: 0, hi: 100, invert: false, seam: true, wake: true, speed: 1, showLog: false, xpScale: 1, lowLatency: true, deviceLoops: true, moveBuffer: 6, maxCatch: 1.4 };
 const s = Object.assign({}, DEFAULTS, (() => { try { return JSON.parse(LS.get('handy.settings', '{}')); } catch { return {}; } })());
 if (s.lowLatency === undefined) s.lowLatency = true;
 if (s.deviceLoops === undefined) s.deviceLoops = true;
 const persist = () => LS.set('handy.settings', JSON.stringify(s));
+const mover = new MoveBuffer({ size: s.moveBuffer, maxCatch: s.maxCatch });
+const player = { timer: null, nextAt: 0 };
 
 /* ------------------------------------------------------------------ app state */
 const app = {
@@ -55,7 +58,7 @@ const sender = {
   get rate() { return this.low ? Math.max(s.rate, 12) : s.rate; },
   get interval() { return (1000 / this.rate) * this.penalty; },
   get tMul() { return this.low ? 1.08 : 1.3; },
-  reset() { clearTimeout(this.timer); this.timer = null; this.pending = null; this.inflight = 0; },
+  reset() { clearTimeout(this.timer); this.timer = null; this.pending = null; this.inflight = 0; resetMover(); },
   estimate() {
     if (!this.cmd) return null;
     const c = this.cmd; const f = c.dur > 0 ? clamp((now() - c.at) / c.dur, 0, 1) : 1;
@@ -66,8 +69,10 @@ const sender = {
     const travel = from == null ? 1 : Math.abs(pos - from);
     return Math.max(dur, travel * s.minFull);
   },
-  readyIn() {
-    const wait = Math.max(0, this.lastSendAt + this.interval - now());
+  // burst = several moves are queued: allow a shorter gap (half the normal interval, never below 40 ms) so quick strokes stay as drawn
+  readyIn(burst) {
+    const gap = burst ? Math.max(40, this.interval * 0.5) : this.interval;
+    const wait = Math.max(0, this.lastSendAt + gap - now());
     if (this.inflight >= this.maxInflight) return Math.max(wait, 8);
     return wait;
   },
@@ -115,8 +120,15 @@ function showLatency() {
   const rtt = Math.round(sender.lat || 0);
   const bits = [];
   if (rtt) bits.push(`API ${rtt} ms`);
-  if (s.lowLatency && rtt) bits.push(`lead ${clamp(rtt, 40, 220) | 0} ms`);
+  if (s.lowLatency && rtt) bits.push(`lead ${(clamp(rtt, 40, 220) * 0.5) | 0} ms`);
   if (app.play && app.play.mode === 'hsp') bits.push('on device');
+  else if (app.status === 'on') {
+    const st = mover.stats();
+    let b = `buf ${st.turns}/${st.size}`;
+    if (st.f > 1.001 && st.turns > st.size) b += ` ×${st.f.toFixed(2)}`;
+    if (st.dropped) b += ` drop ${st.dropped}`;
+    bits.push(b);
+  }
   $('latency').textContent = bits.join(' · ');
 }
 
@@ -289,10 +301,31 @@ async function halt() {
 }
 function stopAll(silent) {
   stopLoop(true); sender.reset();
+  if (app.pad.dragging) app.pad.muted = true; // a finger still on the pad must not drive the device again after STOP until it is lifted
   if (app.rec.state !== 'idle') cancelRecording();
   if (!silent) toast('Stopped');
   return halt();
 }
+
+/* ------------------------------------------------------------------ move buffer player */
+function resetMover() { clearTimeout(player.timer); player.timer = null; player.nextAt = 0; clearTimeout(app.idleT); mover.reset(); }
+function movePump() {
+  if (player.timer || !app.api || app.status !== 'on' || app.play) return;
+  if (!mover.length) return;
+  const w = Math.max(player.nextAt - now(), sender.readyIn(mover.length > 1));
+  if (w > 0) { player.timer = setTimeout(() => { player.timer = null; movePump(); }, w + 0.5); return; }
+  const m = mover.take(); if (!m) return;
+  const used = sender.dispatch(toDevice(m.p), m.dur); // device max-speed clamp still applies inside dispatch
+  player.nextAt = now() + used;
+  showLatency();
+  if (mover.length) movePump();
+}
+function scheduleIdleFlush() {
+  clearTimeout(app.idleT);
+  app.idleT = setTimeout(() => { mover.flush(app.pad.p, now()); movePump(); showLatency(); }, 110);
+}
+let lastStats = 0;
+function throttledStats() { const t = now(); if (t - lastStats > 120) { lastStats = t; showLatency(); } }
 
 /* ------------------------------------------------------------------ the pad + velocity prediction */
 function drawHandle(p, idle) {
@@ -313,15 +346,18 @@ function notePad(p) {
 }
 function predictedPad() {
   if (!s.lowLatency) return app.motion.p;
-  const lead = clamp(sender.lat || 80, 40, 220);
+  const lead = clamp(sender.lat || 80, 40, 220) * 0.5; // modest lead: real peaks are queued exactly, only filler waypoints use it
   return clamp(app.motion.p + app.motion.v * lead, 0, 1);
 }
 function applyPad(p, fromUser) {
   app.pad.p = p; drawHandle(p, false);
   notePad(p);
-  const aimed = fromUser ? predictedPad() : p;
-  const dev = toDevice(aimed); showReadout(toDevice(p));
-  if (app.status === 'on' && fromUser) sender.send(dev, sender.interval * sender.tMul);
+  showReadout(toDevice(p));
+  if (app.status === 'on' && fromUser && !app.pad.muted) {
+    mover.configure({ wayGap: sender.interval * sender.tMul });
+    mover.input(p, now(), predictedPad());
+    movePump(); scheduleIdleFlush(); throttledStats();
+  }
 }
 
 function recSample(p, tAbs, force) {
@@ -337,10 +373,10 @@ function bindPad() {
     if (app.pad.ptr !== null) return;
     e.preventDefault();
     if (app.status !== 'on' && app.rec.state === 'idle') { toast('Connect to your Handy first (or enter "demo")'); return; }
-    app.pad.ptr = e.pointerId; app.pad.dragging = true; try { pad.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    app.pad.muted = false; app.pad.ptr = e.pointerId; app.pad.dragging = true; try { pad.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     if (app.play) { stopLoop(true); toast('Loop stopped – manual control'); }
     const p = padPos(e), t = e.timeStamp || now();
-    app.motion = { t: now(), p, v: 0 };
+    app.motion = { t: now(), p, v: 0 }; mover.begin();
     const r = app.rec;
     if (r.state === 'armed') startRecording(p, t);
     else if (r.state === 'on') { if (t - r.t0 - 1 > r.lastT) recSample(r.lastP, t - 1, true); recSample(p, t, true); }
@@ -357,7 +393,9 @@ function bindPad() {
   });
   const end = (e) => {
     if (e.pointerId !== app.pad.ptr) return;
+    const muted = app.pad.muted; app.pad.muted = false;
     app.pad.ptr = null; app.pad.dragging = false; app.motion.v = 0;
+    if (app.status === 'on' && !muted) { clearTimeout(app.idleT); mover.end(app.pad.p, now()); movePump(); showLatency(); }
     if (app.rec.state === 'on') recSample(app.pad.p, e.timeStamp || now(), true);
     $('handle').classList.add('idle');
   };
@@ -590,12 +628,14 @@ function openSettings() {
   $('appId').value = s.appId || CFG.appId || ''; $('baseUrl').value = s.baseUrl || CFG.baseUrl || DEFAULT_BASE; $('rate').value = s.rate; $('minFull').value = s.minFull;
   $('invert').checked = s.invert; $('seam').checked = s.seam; $('wake').checked = s.wake; $('showLog').checked = s.showLog; $('xpScale').value = String(s.xpScale);
   $('lowLatencySet').checked = s.lowLatency; $('deviceLoops').checked = s.deviceLoops;
+  $('moveBuffer').value = s.moveBuffer; $('maxCatch').value = s.maxCatch;
   syncSettingTexts(); renderLog(); $('settings').hidden = false;
 }
 function syncSettingTexts() {
   const eff = s.lowLatency ? Math.max(s.rate, 12) : s.rate;
   $('rateTxt').textContent = s.lowLatency && eff !== s.rate ? `${s.rate}/s (low latency uses ${eff}/s)` : `${s.rate}/s`;
   $('fullTxt').textContent = `${s.minFull} ms`;
+  $('bufTxt').textContent = `${s.moveBuffer} moves`; $('catchTxt').textContent = `${s.maxCatch.toFixed(2)}×`;
 }
 function setLowLatency(on) {
   s.lowLatency = !!on; persist();
@@ -653,6 +693,8 @@ function init() {
   $('rate').addEventListener('input', (e) => { s.rate = +e.target.value; sender.penalty = 1; persist(); syncSettingTexts(); });
   $('minFull').addEventListener('input', (e) => { s.minFull = +e.target.value; persist(); syncSettingTexts(); });
   $('lowLatencySet').addEventListener('change', (e) => setLowLatency(e.target.checked));
+  $('moveBuffer').addEventListener('input', (e) => { s.moveBuffer = +e.target.value; mover.configure({ size: s.moveBuffer }); persist(); syncSettingTexts(); showLatency(); });
+  $('maxCatch').addEventListener('input', (e) => { s.maxCatch = +e.target.value; mover.configure({ maxCatch: s.maxCatch }); persist(); syncSettingTexts(); });
   $('deviceLoops').addEventListener('change', (e) => { s.deviceLoops = e.target.checked; persist(); });
   for (const k of ['invert', 'seam', 'wake', 'showLog']) $(k).addEventListener('change', (e) => { s[k] = e.target.checked; persist(); if (k === 'showLog') renderLog(); if (k === 'wake') { e.target.checked ? acquireWake() : releaseWake(); } });
 
@@ -683,6 +725,6 @@ function init() {
 
   const key = LS.get('handy.key', '');
   if (key && (key.toLowerCase() === 'demo' || s.appId || CFG.appId) && !location.search.includes('noauto')) connect();
-  window.__handy = { app, s, sender, toDevice, toPad };
+  window.__handy = { app, s, sender, mover, toDevice, toPad };
 }
 init();

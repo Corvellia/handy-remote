@@ -62,6 +62,13 @@ Live sliding always goes through Ohdoki’s cloud API in real time (HDSP). There
 
 Saved loops are uploaded to the Handy (HSP) and play on the device itself, so loop playback is not limited by network lag. If HSP setup fails, the app falls back to live commands. Turn **Low latency** off if motion feels jumpy.
 
+### Move buffer (live slider)
+Quick back-and-forth strokes are **not** skipped. Every turning point (peak/valley) of your finger is queued in a buffer and played in order at the speed you drew it.
+- **Move buffer** (Settings, 2–12, default 6): how many turning points may wait.
+- If more than that are waiting, the *oldest* ones are played a little faster (up to **Max catch-up speed**, default 1.4×, always capped by Max speed).
+- Only if that is still not enough (more than N + half of N waiting) the oldest ones are dropped, and their time is merged so the rhythm of the newest moves stays as drawn.
+- The status line shows `buf 3/6`, `×1.25` while catching up and `drop n` after drops.
+
 ## Known unknowns (could not be tested on the box)
 * Real device + real Application ID were not available. The request shapes follow the OpenAPI spec and the official example client; endpoints/CORS/401 behaviour were verified against the live server, the rest against a mock server.
 * `xp` scale 0–1 vs 0–100 (docs disagree) → switch in Settings → Advanced.
